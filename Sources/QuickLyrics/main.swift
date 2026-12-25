@@ -256,7 +256,7 @@ struct LyricView: View {
     }
     // No titles, track IDs or lyric text are persisted in this diagnostic.
     private func writeDiagnostic() {
-        let state = "version=1.3.1\nstatus=\(status)\nplaying=\(snapshot?.playing == true)\nloaded=\(loaded)\nlineCount=\(lines.count)\nvisible=\(panel.isVisible)\ntextPresent=\(!model.line.isEmpty)\nframe=\(Int(panel.frame.width))x\(Int(panel.frame.height))\n"
+        let state = "version=1.3.2\nstatus=\(status)\nplaying=\(snapshot?.playing == true)\nloaded=\(loaded)\nlineCount=\(lines.count)\nvisible=\(panel.isVisible)\ntextPresent=\(!model.line.isEmpty)\nframe=\(Int(panel.frame.width))x\(Int(panel.frame.height))\n"
         guard state != lastDiagnostic else { return }
         lastDiagnostic = state
         let url = LyricsService.directory.appendingPathComponent("display-status.txt")
@@ -281,7 +281,11 @@ struct LyricView: View {
         add("再接続・再取得", #selector(retry))
         add("再生中の曲のLRCを読み込む…", #selector(importLRC), active: snapshot != nil)
         menu.addItem(.separator())
-        add("文字サイズ：\(Int(model.fontSize)) pt ・大きくする", #selector(fontUp)); add("文字を小さくする", #selector(fontDown))
+        let currentFont = Int(model.fontSize.rounded())
+        let fontSizes = Array(Set(Array(11...21) + [currentFont])).sorted()
+        addOptions("文字サイズ：\(currentFont) pt", values: fontSizes, selected: currentFont, action: #selector(setFontSize(_:))) { value in
+            value == 16 ? "16 pt（標準）" : "\(value) pt"
+        }
         let percent = Int((model.backgroundOpacity * 100).rounded())
         let background = NSMenuItem(title: "背景の不透明度：\(percent)%", action: nil, keyEquivalent: "")
         let levels = NSMenu()
@@ -294,7 +298,15 @@ struct LyricView: View {
         }
         background.submenu = levels
         menu.addItem(background)
-        add(String(format: "歌詞の先行表示：%+.2f秒 ・早める", LyricTiming.defaultLead + offset), #selector(earlier)); add("遅らせる", #selector(later)); add("同期タイミングをリセット", #selector(resetSync))
+        // Tags represent tenths of the effective lead (not the stored trim).
+        // Integer tags avoid floating-point equality errors in the checkmarks.
+        let lead = Int(((LyricTiming.defaultLead + offset) * 10).rounded())
+        let leadValues = Array(Set([-50, -30, -20, -15] + Array(-10...10) + [15, 20, 30, 50, lead])).sorted()
+        addOptions(String(format: "歌詞の表示タイミング：%+.2f秒", Double(lead) / 10), values: leadValues, selected: lead, action: #selector(setLeadTime(_:))) { value in
+            if value == 0 { return "0.00秒（先行なし）" }
+            let label = String(format: "%+.2f秒", Double(value) / 10)
+            return value == Int((LyricTiming.defaultLead * 10).rounded()) ? label + "（標準）" : label
+        }
         menu.addItem(.separator())
         add("ログイン時に自動起動", #selector(login), state: SMAppService.mainApp.status == .enabled ? .on : .off)
         add("QuickLyricsを終了", #selector(quit))
@@ -305,14 +317,32 @@ struct LyricView: View {
     @objc func toggle() { enabled.toggle(); prefs.set(enabled, forKey: "enabled"); previewUntil = 0; if !enabled { hide() } }
     @objc func preview() { previewStarted = ProcessInfo.processInfo.systemUptime; previewUntil = previewStarted + 8; show("Your lyrics will appear here") }
     @objc func retry() { task?.cancel(); task = nil; loaded = false; lines = []; retryAt = 0; nextPoll = 0; tick() }
-    @objc func fontUp() { updateFont(1) }; @objc func fontDown() { updateFont(-1) }
-    func updateFont(_ delta: Double) { model.fontSize = min(21,max(11,model.fontSize + delta)); prefs.set(model.fontSize, forKey: "fontSize"); let line = model.line; hide(); if !line.isEmpty { show(line) } }
+    func addOptions(_ title: String, values: [Int], selected: Int, action: Selector, label: (Int) -> String) {
+        let parent = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        let choices = NSMenu()
+        choices.autoenablesItems = false
+        for value in values {
+            let item = NSMenuItem(title: label(value), action: action, keyEquivalent: "")
+            item.target = self; item.tag = value; item.state = value == selected ? .on : .off
+            choices.addItem(item)
+        }
+        parent.submenu = choices
+        menu.addItem(parent)
+    }
+    @objc func setFontSize(_ sender: NSMenuItem) {
+        model.fontSize = Double(sender.tag)
+        prefs.set(model.fontSize, forKey: "fontSize")
+        if model.line.isEmpty { preview() } else { layoutPanel() }
+    }
     @objc func setBackgroundOpacity(_ sender: NSMenuItem) {
         model.backgroundOpacity = Double(sender.tag) / 100
         prefs.set(model.backgroundOpacity, forKey: "backgroundOpacity")
         if model.line.isEmpty { preview() }
     }
-    @objc func earlier() { offset += 0.10; prefs.set(offset, forKey: "offset") }; @objc func later() { offset -= 0.10; prefs.set(offset, forKey: "offset") }; @objc func resetSync() { offset = 0; prefs.set(offset, forKey: "offset") }
+    @objc func setLeadTime(_ sender: NSMenuItem) {
+        offset = Double(sender.tag) / 10 - LyricTiming.defaultLead
+        prefs.set(offset, forKey: "offset")
+    }
     @objc func login() { do { if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() } else { try SMAppService.mainApp.register() } } catch { status = "自動起動の設定：\(error.localizedDescription)" } }
     @objc func quit() { NSApp.terminate(nil) }
     @objc func importLRC() {
