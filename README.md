@@ -2,7 +2,7 @@
 
 ## 紹介動画
 
-https://github.com/user-attachments/assets/c90cc21e-0d3d-4a24-bf61-663a1b7e8931
+https://github.com/user-attachments/assets/c59587db-eae7-4750-9e01-0449714093a2
 
 A tiny native macOS floating single-line lyric overlay for the Spotify desktop client. It is independent of QuickFocus. The menu bar music note controls settings. Default is 16pt macOS system regular type, smoked-gray translucent glass-like capsule (25% opacity by default, adjustable from the Japanese menu, including 0% for no background), mouse-through, left-aligned at the physical lower edge of QuickFocus’s corner. It follows the visible timer’s display when available and otherwise uses the primary display. Long lines extend rightward; the old line slides up and the new one slides in from below (0.24 seconds, or fade with Reduce Motion). Paused, stopped, empty, unmatched and instrumental states hide the overlay.
 
